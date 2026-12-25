@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ViRit Status Lookup Widget Demo — live backend, fake data</title>
+<style>
+body{font-family:system-ui,sans-serif;margin:0;background:#f3f4f6;color:#111827}
+main{max-width:920px;margin:0 auto;padding:24px 16px 48px}
+.host{background:#fff;border:1px solid #d1d5db;border-radius:16px;padding:24px}
+.widget{max-width:460px;margin:18px auto;background:#111827;color:#e5e7eb;border:2px solid #059669;border-radius:16px;padding:18px;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+.widget h2{margin:0 0 4px}.sub{color:#6b7280}.widget .sub{color:#9ca3af}
+.card{background:#1f2937;border:1px solid #374151;border-radius:12px;padding:14px;margin:12px 0;color:#e5e7eb}
+button{background:#059669;color:#fff;border:0;border-radius:8px;padding:9px 14px;cursor:pointer;font-size:14px;margin:4px 4px 4px 0}
+pre{background:#030712;color:#e5e7eb;border-radius:8px;padding:12px;overflow:auto;font-size:13px;white-space:pre-wrap}
+code{background:#e5e7eb;border-radius:6px;padding:2px 6px}.err{color:#fca5a5}.ok{color:#86efac}a{color:#059669}.widget a{color:#6ee7b7}
+</style></head><body><main>
+<div class="host">
+<p class="sub">Demo host page — imagine this is a small repair shop's own website. The dark card below is the
+<b>embeddable status lookup widget</b>; everything inside it runs live on one ViRit stack.</p>
+<h1>Fake Fixit Repair — where's my repair?</h1>
+<p>Enter your job code and the last 4 digits of your phone number to see your repair status. No account, no password.</p>
+<div class="widget">
+<h2>Track your repair</h2>
+<p class="sub">Fake data only — no real repair, nobody is emailed or texted.</p>
+<p class="sub"><b>How to read this (30 seconds):</b> run the steps in order. Green = worked.
+Red "must refuse" steps are supposed to fail — wrong phone digits, skipping a status, and
+moving a finished job must all be refused. The status path to check:
+received → diagnosing → in repair → ready → picked up. A wrong last-4 and a job code that
+doesn't exist return the exact same "job not found", so guessing codes reveals nothing.</p>
+<div id="steps"></div>
+<button id="runAll">Run the full journey</button><button id="reset">New demo data</button>
+<p class="sub" id="codes"></p>
+</div>
+<p class="sub">Embed snippet a business would paste into their site:</p>
+<pre>&lt;script src="https://example.invalid/virit-status-widget.js"
+  data-stack="widget-status-lookup" data-shop="fake-fixit-repair"&gt;&lt;/script&gt;</pre>
+<p class="sub">Backend: ViRit stack widget-status-lookup, 14 components, 5 tables, 7 guarded flows.
+Findings: <a href="https://github.com/jumbledconceptsllc/virit-widget-status/blob/main/findings.md" target="_blank" rel="noopener">full findings report</a>.
+Prepared Dec 25, 2026 — not yet shared with Tony.</p>
+</div>
+</main><script>
+const STACK="stk_q3u5qtjpvyru", KEY="vk_client_yCLZAEFlahH243oX6Afrv44PXHuaBQhy";
+const tag="sl"+Math.random().toString(36).slice(2,7), priv="priv"+tag;
+const JOB="JOB1-"+tag;
+document.getElementById("codes").textContent="Job "+JOB+" · phone last4 4242 · estimate $149.00";
+const adv=(to,ev,nt)=>({actor:"BIZ-1",jobCode:JOB,toStatus:to,eventCode:ev+"-"+tag,publicNote:"Status update: "+to,notificationCode:nt+"-"+tag});
+const STEPS=[
+ ["1. Shop sets up widget + help articles","slSetupDemo",{actor:"BIZ-1",bizCode:"BIZ-"+tag,bizName:"Fake Fixit Repair "+tag}],
+ ["2. Shop creates job (received, ETA 2027-04-02, estimate $149)","slCreateJob",{actor:"BIZ-1",customerCode:"CUST1-"+tag,customerName:"Fake Ana "+tag,phoneLast4:"4242",email:priv+"@example.invalid",customerPrivateNote:priv+" custnote",jobCode:JOB,title:"Phone screen repair "+tag,etaOn:"2027-04-02",estimateCents:14900,jobPrivateNote:priv+" jobnote",eventCode:"EV1-"+tag,notificationCode:"N1-"+tag}],
+ ["3. Customer looks up with job code + last4 4242","slLookup",{jobCode:JOB,phoneLast4:"4242"}],
+ ["4. Stranger guesses wrong last4 (must refuse: job not found)","slLookup",{jobCode:JOB,phoneLast4:"9999"}],
+ ["5. Shop tries to skip straight to ready (must refuse)","slAdvanceStatus",adv("ready","EVS1","NS1")],
+ ["6. Shop advances: diagnosing","slAdvanceStatus",adv("diagnosing","EV2","N2")],
+ ["7. Shop advances: in repair","slAdvanceStatus",adv("in_repair","EV3","N3")],
+ ["8. Customer subscribes to updates","slSubscribe",{jobCode:JOB,phoneLast4:"4242",email:priv+"@example.invalid",notificationCode:"SUB1-"+tag}],
+ ["9. Shop advances: ready for pickup","slAdvanceStatus",adv("ready","EV4","N4")],
+ ["10. Customer looks up again (timeline grows)","slLookup",{jobCode:JOB,phoneLast4:"4242"}],
+ ["11. Shop marks picked up","slAdvanceStatus",adv("picked_up","EV5","N5")],
+ ["12. Shop tries to move a finished job (must refuse)","slAdvanceStatus",adv("diagnosing","EV6","N6")],
+ ["13. Search help articles (public)","slSearchHelp",{query:"warranty"}],
+];
+const stepsEl=document.getElementById("steps");
+STEPS.forEach(([label],i)=>{
+ const c=document.createElement("div");c.className="card";
+ c.innerHTML="<strong>"+label+"</strong> <button>Run</button><pre id='out"+i+"'>not run yet</pre>";
+ c.querySelector("button").onclick=()=>runStep(i);stepsEl.appendChild(c);
+});
+async function runStep(i){
+ const [label,flow,input]=STEPS[i],out=document.getElementById("out"+i),t0=performance.now();
+ out.textContent="running…";
+ try{
+  const r=await fetch("https://virit.wesolvdit.com/api/x/stack.runFlow",{method:"POST",
+   headers:{"Authorization":"Bearer "+KEY,"Content-Type":"application/json"},
+   body:JSON.stringify({stackId:STACK,flow,input})});
+  const ms=Math.round(performance.now()-t0),body=await r.json();
+  const res=body.result&&body.result.result?body.result.result:(body.error||body);
+  out.innerHTML="<span class='"+(r.ok?"ok":"err")+"'>"+flow+" · HTTP "+r.status+" · "+ms+" ms</span>\n"+
+   JSON.stringify(res,null,1).slice(0,1800);
+ }catch(e){out.innerHTML="<span class='err'>Couldn't reach ViRit: "+e.message+"</span>";}
+}
+document.getElementById("runAll").onclick=async()=>{for(let i=0;i<STEPS.length;i++)await runStep(i);};
+document.getElementById("reset").onclick=()=>location.reload();
+</script></body></html>
